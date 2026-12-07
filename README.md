@@ -93,7 +93,8 @@ On Linux the hotkeys work on X11 only.
 
 - Settings and log: `%APPDATA%\Sidekick\` on Windows, `~/.config/Sidekick/` on Linux (`config.json`, `sidekick.log`). On the first start after the rename from transluent, `config.json` is copied over from `%APPDATA%\transluent\`; the old folder is left untouched.
 - For debugging: `SIDEKICK_SHOW_IN_CAPTURE=1` makes the window visible in screenshots, `SIDEKICK_DATA_DIR` points the app at another settings folder, and `SIDEKICK_DEMO=1` fills the window with demo transcript lines for screenshots (never set it in normal use).
-- The look comes from `src/theme.rs`, `src/i18n.rs` and `src/nimvoro.rs`, which are shared byte for byte with the other NIMVORO tools.
+- The look comes from `src/theme.rs`, `src/lucide.rs`, `src/i18n.rs` and `src/nimvoro.rs`, which are shared byte for byte with the other NIMVORO tools.
+- Interface icons are from [Lucide](https://lucide.dev) (ISC licence, `assets/fonts/LICENSE-lucide.txt`): `assets/fonts/lucide.ttf` is the official `lucide-static` 1.88.0 font cut down to the glyphs in use (`tools/subset_lucide.py`).
 
 ## Updates and NIMVORO
 

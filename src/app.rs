@@ -5,6 +5,7 @@ use crate::config::{AgentKind, Config, DEFAULT_ANTHROPIC_MODEL, DEFAULT_ANTHROPI
 use crate::errors::{self, AppError, Kind};
 use crate::events::{Event, Hotkey};
 use crate::i18n::{self, Lang};
+use crate::lucide;
 use crate::nimvoro::{self, UpdateState, Updater};
 use crate::stt::{self, Stt};
 use crate::strings::{S, TABLE};
@@ -111,12 +112,25 @@ pub struct App {
     last_style_check: Instant,
 }
 
+/// The copy button of a code block (egui_commonmark_backend) shows U+1F5D0 and, after a click, U+2714. This tiny
+/// font (`tools/subset_copy_icons.py`) holds Lucide `copy` and `check` under those two code points and goes in
+/// front of the fallback fonts, so the button matches the other icons. Nothing else in the app uses them.
+fn install_copy_icons(ctx: &egui::Context) {
+    use egui::epaint::text::{FontInsert, FontPriority, InsertFontFamily};
+    ctx.add_font(FontInsert::new(
+        "lucide-md",
+        egui::FontData::from_static(include_bytes!("../assets/fonts/lucide-md.ttf")),
+        vec![InsertFontFamily { family: egui::FontFamily::Proportional, priority: FontPriority::Highest }],
+    ));
+}
+
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>, cfg: Config, title: String) -> Self {
         let (tx, rx) = unbounded();
         let ctx = cc.egui_ctx.clone();
         theme::set_accent(ACCENT);
         theme::install(&ctx, cfg.theme);
+        install_copy_icons(&ctx);
         ctx.add_plugin(DefaultCursor);
         win::spawn_hotkeys(tx.clone(), ctx.clone());
         ctx.set_zoom_factor(cfg.font_size / 14.0);
@@ -624,7 +638,7 @@ impl App {
             if theme::button(ui, s.btn_speech, Btn::Secondary, p).on_hover_text("Ctrl+Shift+Enter").clicked() {
                 self.ask(false, None, &ctx);
             }
-            egui::ComboBox::from_id_salt("mon")
+            egui::ComboBox::from_id_salt("mon").icon(theme::combo_icon)
                 .selected_text(s.monitor_n.replace("{n}", &(self.cfg.monitor_index + 1).to_string()))
                 .width(104.0)
                 .show_ui(ui, |ui| {
@@ -948,7 +962,7 @@ impl App {
             AgentKind::ClaudeCode => {
                 theme::section(ui, "Claude Code", p);
                 field(ui, p, s.model, None, |ui| {
-                    egui::ComboBox::from_id_salt("model").selected_text(&d.model).show_ui(ui, |ui| {
+                    egui::ComboBox::from_id_salt("model").icon(theme::combo_icon).selected_text(&d.model).show_ui(ui, |ui| {
                         for m in ["sonnet", "opus", "haiku"] {
                             ui.selectable_value(&mut d.model, m.to_string(), m);
                         }
@@ -966,7 +980,7 @@ impl App {
                 });
                 field(ui, p, s.model, None, |ui| {
                     let shown = if d.api_model.is_empty() { DEFAULT_ANTHROPIC_MODEL.to_string() } else { d.api_model.clone() };
-                    egui::ComboBox::from_id_salt("amodel").selected_text(shown).show_ui(ui, |ui| {
+                    egui::ComboBox::from_id_salt("amodel").icon(theme::combo_icon).selected_text(shown).show_ui(ui, |ui| {
                         for m in ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2"] {
                             ui.selectable_value(&mut d.api_model, m.to_string(), m);
                         }
@@ -1027,21 +1041,21 @@ impl App {
         theme::section(ui, s.speech_rec, p);
         switch_row(ui, p, s.listen_start, s.listen_start_hint, &mut d.listen_on_start);
         field(ui, p, s.whisper_model, None, |ui| {
-            egui::ComboBox::from_id_salt("wm").selected_text(&d.whisper_model).show_ui(ui, |ui| {
+            egui::ComboBox::from_id_salt("wm").icon(theme::combo_icon).selected_text(&d.whisper_model).show_ui(ui, |ui| {
                 for m in ["large-v3-turbo", "medium", "small", "large-v3"] {
                     ui.selectable_value(&mut d.whisper_model, m.to_string(), m);
                 }
             });
         });
         field(ui, p, s.speech_lang, None, |ui| {
-            egui::ComboBox::from_id_salt("sl").selected_text(&d.stt_language).show_ui(ui, |ui| {
+            egui::ComboBox::from_id_salt("sl").icon(theme::combo_icon).selected_text(&d.stt_language).show_ui(ui, |ui| {
                 for m in ["auto", "en", "ru", "uk"] {
                     ui.selectable_value(&mut d.stt_language, m.to_string(), m);
                 }
             });
         });
         field(ui, p, s.device, Some(s.device_hint), |ui| {
-            egui::ComboBox::from_id_salt("dev").selected_text(&d.whisper_device).show_ui(ui, |ui| {
+            egui::ComboBox::from_id_salt("dev").icon(theme::combo_icon).selected_text(&d.whisper_device).show_ui(ui, |ui| {
                 for m in ["cuda", "cpu"] {
                     ui.selectable_value(&mut d.whisper_device, m.to_string(), m);
                 }
@@ -1086,7 +1100,7 @@ impl App {
         let d = &mut self.draft;
         theme::section(ui, s.window, p);
         field(ui, p, s.shot_monitor, None, |ui| {
-            egui::ComboBox::from_id_salt("smon")
+            egui::ComboBox::from_id_salt("smon").icon(theme::combo_icon)
                 .selected_text(self.monitors.get(d.monitor_index).map(|m| m.label(s.monitor_primary)).unwrap_or("—".into()))
                 .show_ui(ui, |ui| {
                     for (i, m) in self.monitors.iter().enumerate() {
@@ -1249,7 +1263,7 @@ fn field(ui: &mut Ui, p: &Pal, label: &str, hint: Option<&str>, add: impl FnOnce
 
 fn effort_field(ui: &mut Ui, p: &Pal, s: &S, effort: &mut String) {
     field(ui, p, s.effort, Some(s.effort_hint), |ui| {
-        egui::ComboBox::from_id_salt("effort")
+        egui::ComboBox::from_id_salt("effort").icon(theme::combo_icon)
             .selected_text(if effort.is_empty() { s.effort_default } else { effort.as_str() })
             .show_ui(ui, |ui| {
                 for m in ["", "low", "medium", "high", "xhigh"] {
@@ -1309,7 +1323,7 @@ fn chip(ui: &mut Ui, p: &Pal, dot: Color32, live: bool, text: &str) -> egui::Res
 }
 
 // ───────────────────────── icons and icon buttons ─────────────────────────
-// 16px box, 1.5px stroke, in the colour of a text role.
+// Lucide glyphs (lucide.rs) in a 16px box, in the colour of a text role; the headset is the app mark.
 
 #[derive(Clone, Copy, PartialEq)]
 enum IconKind {
@@ -1356,40 +1370,28 @@ fn icon_headset(painter: &egui::Painter, c: egui::Pos2, col: Color32) {
     arc(painter, c + vec2(0.0, 4.0), 6.5, 0.2, std::f32::consts::FRAC_PI_2, Stroke::new(1.5, col));
 }
 
+fn lucide_icon(painter: &egui::Painter, c: egui::Pos2, col: Color32, icon: lucide::Icon) {
+    lucide::paint(painter, icon, c, 16.0, col);
+}
+
 fn icon_close(painter: &egui::Painter, c: egui::Pos2, col: Color32) {
-    let s = Stroke::new(1.5, col);
-    painter.line_segment([c + vec2(-4.5, -4.5), c + vec2(4.5, 4.5)], s);
-    painter.line_segment([c + vec2(-4.5, 4.5), c + vec2(4.5, -4.5)], s);
+    lucide_icon(painter, c, col, lucide::Icon::X);
 }
 
 fn icon_minus(painter: &egui::Painter, c: egui::Pos2, col: Color32) {
-    painter.line_segment([c + vec2(-5.0, 0.0), c + vec2(5.0, 0.0)], Stroke::new(1.5, col));
+    lucide_icon(painter, c, col, lucide::Icon::Minus);
 }
 
 fn icon_gear(painter: &egui::Painter, c: egui::Pos2, col: Color32) {
-    let s = Stroke::new(1.5, col);
-    painter.circle_stroke(c, 2.5, s);
-    for k in 0..8 {
-        let a = k as f32 * std::f32::consts::FRAC_PI_4;
-        let d = vec2(a.cos(), a.sin());
-        painter.line_segment([c + d * 5.0, c + d * 7.0], s);
-    }
-    painter.circle_stroke(c, 5.0, Stroke::new(1.5, col));
+    lucide_icon(painter, c, col, lucide::Icon::Settings);
 }
 
 fn icon_camera(painter: &egui::Painter, c: egui::Pos2, col: Color32) {
-    let s = Stroke::new(1.5, col);
-    let body = egui::Rect::from_center_size(c + vec2(0.0, 1.0), vec2(13.0, 9.0));
-    painter.rect_stroke(body, 2.0, s, egui::StrokeKind::Middle);
-    painter.line_segment([c + vec2(-2.5, -3.5), c + vec2(2.5, -3.5)], s);
-    painter.circle_stroke(c + vec2(0.0, 1.0), 2.5, s);
+    lucide_icon(painter, c, col, lucide::Icon::Camera);
 }
 
 fn icon_send(painter: &egui::Painter, c: egui::Pos2, col: Color32) {
-    let s = Stroke::new(1.5, col);
-    painter.line_segment([c + vec2(-6.0, 0.0), c + vec2(6.0, 0.0)], s);
-    painter.line_segment([c + vec2(1.5, -4.5), c + vec2(6.0, 0.0)], s);
-    painter.line_segment([c + vec2(1.5, 4.5), c + vec2(6.0, 0.0)], s);
+    lucide_icon(painter, c, col, lucide::Icon::SendHorizontal);
 }
 
 /// The OS cursor is visible in screen sharing even though the window is not, so the

@@ -11,6 +11,7 @@ mod config;
 mod errors;
 mod events;
 mod i18n;
+mod lucide;
 mod nimvoro;
 #[allow(dead_code)]
 mod selfupdate;
