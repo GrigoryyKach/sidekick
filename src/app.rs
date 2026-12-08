@@ -848,7 +848,24 @@ impl App {
                     if a.text.is_empty() && !a.done {
                         theme::hint(ui, s.thinking, p);
                     } else {
-                        CommonMarkViewer::new().show(ui, &mut self.md, &a.text);
+                        // The copy button of a code block is placed and sized from these spacing values (it is
+                        // put at a point inside the block and grows right and down from it). Here it becomes a
+                        // 28 px square, 8 px from the block's top and right edges, with the app's radius.
+                        ui.scope(|ui| {
+                            let st = ui.style_mut();
+                            st.spacing.button_padding = vec2(4.0, 4.0);
+                            st.spacing.interact_size = vec2(28.0, 28.0);
+                            st.spacing.icon_width = 2.0 * (28.0 + 8.0 - 4.0);
+                            let w = &mut st.visuals.widgets;
+                            for (state, fill) in [(&mut w.inactive, Color32::TRANSPARENT), (&mut w.hovered, p.raised_hi), (&mut w.active, p.raised)] {
+                                state.bg_fill = fill;
+                                state.weak_bg_fill = fill;
+                                state.bg_stroke = Stroke::NONE;
+                                state.expansion = 0.0;
+                                state.corner_radius = theme::R_CONTROL.into();
+                            }
+                            CommonMarkViewer::new().show(ui, &mut self.md, &a.text);
+                        });
                     }
                 });
             }
@@ -948,7 +965,14 @@ impl App {
                 ui.horizontal(|ui| {
                     let dirty = !same_config(&self.draft, &self.cfg);
                     // Always "Save": inactive while nothing has changed, the accent button once something has.
-                    let clicked = ui.add_enabled_ui(dirty, |ui| theme::button(ui, s.save, if dirty { Btn::Primary } else { Btn::Secondary }, p).clicked()).inner;
+                    // Same size in both states (the Primary metrics): only the look changes.
+                    let clicked = ui
+                        .add_enabled_ui(dirty, |ui| {
+                            let w = ui.painter().layout_no_wrap(s.save.to_string(), theme::medium(14.0), p.text).size().x + 32.0;
+                            let (rect, _) = ui.allocate_exact_size(vec2(w, Btn::Primary.height()), Sense::hover());
+                            theme::button_at(ui, rect, ui.scope_id().with("save"), s.save, if dirty { Btn::Primary } else { Btn::Secondary }, p).clicked()
+                        })
+                        .inner;
                     if clicked && dirty {
                         apply = true;
                     }

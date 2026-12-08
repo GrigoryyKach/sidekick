@@ -3,7 +3,7 @@
 use crate::events::{Event, Hotkey};
 use crossbeam_channel::Sender;
 use std::sync::atomic::{AtomicIsize, Ordering};
-use windows::Win32::Foundation::HWND;
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, RegisterHotKey,
 };
@@ -38,8 +38,31 @@ pub fn init_window(title: &str) -> bool {
             let _ = SetWindowDisplayAffinity(h, WDA_EXCLUDEFROMCAPTURE);
         }
         apply_styles(h);
+        // No caption means no caption painting: Windows would otherwise draw the title bar's text and buttons,
+        // faintly, over the transparent window whenever its activation changes. The title was only needed to
+        // find the window, so it goes, and the window procedure below keeps the frame from being painted.
+        let empty = wide("");
+        let _ = SetWindowTextW(h, PCWSTR(empty.as_ptr()));
+        if ORIG_PROC.load(Ordering::Relaxed) == 0 {
+            let old = SetWindowLongPtrW(h, GWLP_WNDPROC, frame_proc as *const () as usize as isize);
+            ORIG_PROC.store(old, Ordering::Relaxed);
+        }
     }
     true
+}
+
+static ORIG_PROC: AtomicIsize = AtomicIsize::new(0);
+
+/// Window procedure in front of winit's: WM_NCACTIVATE is passed on with an lParam of -1, which makes Windows
+/// change the activation state without redrawing the frame (its caption buttons and title).
+/// Sizing from the corner grip and everything else go to winit unchanged.
+unsafe extern "system" fn frame_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    match msg {
+        WM_NCACTIVATE => return unsafe { DefWindowProcW(h, msg, wp, LPARAM(-1)) },
+        _ => {}
+    }
+    let orig = ORIG_PROC.load(Ordering::Relaxed);
+    unsafe { CallWindowProcW(std::mem::transmute::<isize, WNDPROC>(orig), h, msg, wp, lp) }
 }
 
 /// Window styles that must not be there: a caption, a system menu and the minimize and maximize boxes. winit
