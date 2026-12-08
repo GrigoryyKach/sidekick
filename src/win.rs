@@ -37,35 +37,50 @@ pub fn init_window(title: &str) -> bool {
         if std::env::var_os("SIDEKICK_SHOW_IN_CAPTURE").is_none() {
             let _ = SetWindowDisplayAffinity(h, WDA_EXCLUDEFROMCAPTURE);
         }
-        // Tool window: no taskbar button, not in Alt+Tab.
-        let ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
-        let ex = (ex | WS_EX_TOOLWINDOW.0 as isize) & !(WS_EX_APPWINDOW.0 as isize);
-        SetWindowLongPtrW(h, GWL_EXSTYLE, ex);
-        let _ = SetWindowPos(
-            h,
-            Some(HWND_TOPMOST),
-            0,
-            0,
-            0,
-            0,
-            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED,
-        );
+        apply_styles(h);
     }
     true
+}
+
+/// Window styles that must not be there: a caption, a system menu and the minimize and maximize boxes. winit
+/// leaves them on a window without decorations, and with the tool-window extended style Windows (DWM) draws the
+/// caption buttons of a tool window, a small red close button included, on the transparent window's top right
+/// corner. Resizing from the corner grip (`BeginResize`) only needs the sizing frame, which stays.
+const UNWANTED_STYLE: isize = (WS_CAPTION.0 | WS_SYSMENU.0 | WS_MINIMIZEBOX.0 | WS_MAXIMIZEBOX.0) as isize;
+
+/// The bits of `style` that are not wanted.
+fn unwanted_style(style: isize) -> isize {
+    style & UNWANTED_STYLE
+}
+
+/// Tool window (no taskbar button, not in Alt+Tab), always on top, and none of the unwanted styles. Returns true
+/// when something had to be put back. The window is not moved, resized, activated or repainted by it, except for
+/// the one frame change that makes Windows read the new styles.
+fn apply_styles(h: HWND) -> bool {
+    unsafe {
+        let ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
+        let style = GetWindowLongPtrW(h, GWL_STYLE);
+        let ex_ok = ex & WS_EX_TOOLWINDOW.0 as isize != 0 && ex & WS_EX_APPWINDOW.0 as isize == 0;
+        let style_ok = unwanted_style(style) == 0;
+        if ex_ok && style_ok {
+            return false;
+        }
+        if !ex_ok {
+            let ex = (ex | WS_EX_TOOLWINDOW.0 as isize) & !(WS_EX_APPWINDOW.0 as isize);
+            SetWindowLongPtrW(h, GWL_EXSTYLE, ex);
+        }
+        if !style_ok {
+            SetWindowLongPtrW(h, GWL_STYLE, style & !UNWANTED_STYLE);
+        }
+        let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        true
+    }
 }
 
 /// winit re-applies its own window styles on some events; put ours back if they got lost.
 pub fn ensure_tool_window() {
     let Some(h) = hwnd() else { return };
-    unsafe {
-        let ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
-        if ex & WS_EX_TOOLWINDOW.0 as isize == 0 {
-            let ex = (ex | WS_EX_TOOLWINDOW.0 as isize) & !(WS_EX_APPWINDOW.0 as isize);
-            SetWindowLongPtrW(h, GWL_EXSTYLE, ex);
-            let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0,
-                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
-        }
-    }
+    apply_styles(h);
 }
 
 pub fn is_capture_excluded() -> bool {
@@ -148,4 +163,19 @@ pub fn spawn_hotkeys(tx: Sender<Event>, ctx: eframe::egui::Context) {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn caption_and_system_menu_are_unwanted_but_the_sizing_frame_stays() {
+        let winit_style = (WS_CAPTION.0 | WS_SYSMENU.0 | WS_MINIMIZEBOX.0 | WS_MAXIMIZEBOX.0 | WS_THICKFRAME.0 | WS_VISIBLE.0 | WS_CLIPSIBLINGS.0) as isize;
+        let left = winit_style & !unwanted_style(winit_style);
+        assert_eq!(left, (WS_THICKFRAME.0 | WS_VISIBLE.0 | WS_CLIPSIBLINGS.0) as isize);
+        assert_eq!(unwanted_style(left), 0);
+        // WS_CAPTION is WS_BORDER and WS_DLGFRAME together: both go.
+        assert_eq!(unwanted_style(WS_BORDER.0 as isize) & WS_BORDER.0 as isize, WS_BORDER.0 as isize);
+    }
 }

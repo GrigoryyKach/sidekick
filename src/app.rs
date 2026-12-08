@@ -132,7 +132,10 @@ impl App {
         theme::install(&ctx, cfg.theme);
         install_copy_icons(&ctx);
         ctx.add_plugin(DefaultCursor);
-        win::spawn_hotkeys(tx.clone(), ctx.clone());
+        // `SIDEKICK_NO_HOTKEYS=1` (test copies): leave the global hotkeys to the running copy.
+        if std::env::var_os("SIDEKICK_NO_HOTKEYS").is_none() {
+            win::spawn_hotkeys(tx.clone(), ctx.clone());
+        }
         ctx.set_zoom_factor(cfg.font_size / 14.0);
 
         let updater = Updater::new("sidekick", "GrigoryyKach/sidekick", env!("CARGO_PKG_VERSION"));
@@ -213,6 +216,22 @@ impl App {
             error: false,
         });
         self.sent_upto = self.transcript.len();
+        // Screenshots of the settings window: `SIDEKICK_DEMO_SETTINGS=agent|speech|window|prompts|about` opens it on
+        // that tab, `SIDEKICK_DEMO_DIRTY=1` leaves a change in the draft.
+        if let Ok(tab) = std::env::var("SIDEKICK_DEMO_SETTINGS") {
+            self.show_settings = true;
+            self.settings_tab = match tab.as_str() {
+                "speech" => SettingsTab::Speech,
+                "window" => SettingsTab::Window,
+                "prompts" => SettingsTab::Prompts,
+                "about" => SettingsTab::About,
+                _ => SettingsTab::Agent,
+            };
+            self.draft = self.cfg.clone();
+            if std::env::var_os("SIDEKICK_DEMO_DIRTY").is_some() {
+                self.draft.opacity = (self.cfg.opacity - 0.1).max(0.3);
+            }
+        }
     }
 
     /// Strings of the current interface language.
@@ -878,12 +897,16 @@ impl App {
         let mut close = false;
         let mut apply = false;
         // No native title bar (it would add a second, unstyled close button): the header is drawn here.
-        egui::Window::new("sidekick-settings")
+        // A fixed size for every tab (the content scrolls), made smaller when the main window is smaller so the
+        // whole window, the close button and the save button included, stays inside it. The id is new, so a size
+        // that an older version left in egui's memory does not apply.
+        let size = settings_size(ctx.content_rect().size());
+        egui::Window::new("sidekick-settings-fixed")
             .title_bar(false)
             .collapsible(false)
-            .default_width(460.0)
-            .min_width(420.0)
-            .default_height(520.0)
+            .resizable(false)
+            .fixed_size(size)
+            .constrain(true)
             .frame(Frame::window(&ctx.style_of(ctx.theme())).fill(p.card).stroke(Stroke::new(1.0, p.line_hi)).corner_radius(theme::R_WINDOW).shadow(theme::shadow_for(p)).inner_margin(Margin::same(16)))
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
@@ -911,7 +934,7 @@ impl App {
                     }
                 });
                 ui.add_space(8.0);
-                egui::ScrollArea::vertical().max_height(ui.available_height() - 52.0).auto_shrink([false, true]).show(ui, |ui| {
+                egui::ScrollArea::vertical().max_height(ui.available_height() - 52.0).auto_shrink([false, false]).show(ui, |ui| {
                     ui.set_width(ui.available_width() - 6.0);
                     match self.settings_tab {
                         SettingsTab::Agent => self.settings_agent(ui, p),
@@ -924,8 +947,9 @@ impl App {
                 theme::divider(ui, p);
                 ui.horizontal(|ui| {
                     let dirty = !same_config(&self.draft, &self.cfg);
-                    let label = if dirty { s.apply } else { s.saved };
-                    if theme::button(ui, label, if dirty { Btn::Primary } else { Btn::Quiet }, p).clicked() && dirty {
+                    // Always "Save": inactive while nothing has changed, the accent button once something has.
+                    let clicked = ui.add_enabled_ui(dirty, |ui| theme::button(ui, s.save, if dirty { Btn::Primary } else { Btn::Secondary }, p).clicked()).inner;
+                    if clicked && dirty {
                         apply = true;
                     }
                     if dirty && theme::button(ui, s.revert, Btn::Link, p).clicked() {
@@ -1232,6 +1256,13 @@ impl App {
 }
 
 /// The draft differs from the saved settings (window position and size are ignored).
+/// Content size of the settings window in a main window of `avail`: 460 by 520, or what is left of the main
+/// window after the window frame (16 padding and 1 border on each side) and a 12 margin.
+fn settings_size(avail: egui::Vec2) -> egui::Vec2 {
+    const FRAME: f32 = 2.0 * (16.0 + 1.0) + 24.0;
+    vec2((avail.x - FRAME).clamp(180.0, 460.0), (avail.y - FRAME).clamp(140.0, 520.0))
+}
+
 fn same_config(a: &Config, b: &Config) -> bool {
     let strip = |c: &Config| {
         let mut c = c.clone();
@@ -1435,10 +1466,13 @@ impl eframe::App for App {
             } else {
                 ctx.request_repaint_after(Duration::from_millis(50));
             }
-        } else if self.last_style_check.elapsed() > Duration::from_secs(1) {
-            self.last_style_check = Instant::now();
+        } else {
+            // Every frame: a style winit brings back would show the caption buttons until the next check.
             win::ensure_tool_window();
-            self.capture_excluded = win::is_capture_excluded();
+            if self.last_style_check.elapsed() > Duration::from_secs(1) {
+                self.last_style_check = Instant::now();
+                self.capture_excluded = win::is_capture_excluded();
+            }
         }
         self.handle_events(ctx);
         self.save_geometry(ctx);
@@ -1488,6 +1522,19 @@ impl eframe::App for App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn settings_window_fits_inside_the_main_window() {
+        // Frame: 16 padding and 1 border on each side, plus the 12 margin around.
+        let outer = |s: egui::Vec2| s + vec2(34.0, 34.0);
+        assert_eq!(settings_size(vec2(1200.0, 900.0)), vec2(460.0, 520.0));
+        for avail in [vec2(520.0, 560.0), vec2(420.0, 400.0), vec2(320.0, 240.0)] {
+            let o = outer(settings_size(avail));
+            assert!(o.x <= avail.x && o.y <= avail.y, "{avail:?} -> {o:?}");
+        }
+        // The same size on every tab: it depends on the main window only.
+        assert_eq!(settings_size(vec2(500.0, 500.0)), settings_size(vec2(500.0, 500.0)));
+    }
 
     #[test]
     fn accent_is_readable_in_both_themes() {

@@ -73,8 +73,7 @@ pub struct S {
     pub tab_window: &'static str,
     pub tab_prompts: &'static str,
     pub tab_about: &'static str,
-    pub apply: &'static str,
-    pub saved: &'static str,
+    pub save: &'static str,
     pub revert: &'static str,
 
     // Agent tab
@@ -227,8 +226,7 @@ const EN: S = S {
     tab_window: "Window",
     tab_prompts: "Prompts",
     tab_about: "About",
-    apply: "Apply",
-    saved: "Saved",
+    save: "Save",
     revert: "Revert",
 
     who_answers: "Who answers",
@@ -380,8 +378,7 @@ const RU: S = S {
     tab_window: "Окно",
     tab_prompts: "Промпты",
     tab_about: "О программе",
-    apply: "Применить",
-    saved: "Сохранено",
+    save: "Сохранить",
     revert: "Отменить",
 
     who_answers: "Кто отвечает",
@@ -533,8 +530,7 @@ const UK: S = S {
     tab_window: "Вікно",
     tab_prompts: "Промпти",
     tab_about: "Про програму",
-    apply: "Застосувати",
-    saved: "Збережено",
+    save: "Зберегти",
     revert: "Скасувати",
 
     who_answers: "Хто відповідає",
