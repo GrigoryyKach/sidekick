@@ -53,14 +53,13 @@ pub fn init_window(title: &str) -> bool {
 
 static ORIG_PROC: AtomicIsize = AtomicIsize::new(0);
 
-/// Window procedure in front of winit's: WM_NCACTIVATE is passed on with an lParam of -1, which makes Windows
-/// change the activation state without redrawing the frame (its caption buttons and title).
+/// Window procedure in front of winit's: WM_NCACTIVATE gets an lParam of -1, which makes Windows change the
+/// activation state without redrawing the frame (its caption buttons and title).
 /// Sizing from the corner grip and everything else go to winit unchanged.
 unsafe extern "system" fn frame_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
-    match msg {
-        WM_NCACTIVATE => return unsafe { DefWindowProcW(h, msg, wp, LPARAM(-1)) },
-        _ => {}
-    }
+    // winit has to see WM_NCACTIVATE (it tracks the active state there and reports focus to egui), so the message
+    // goes to its procedure, only with the lParam that stops the frame from being redrawn.
+    let lp = if msg == WM_NCACTIVATE { LPARAM(-1) } else { lp };
     let orig = ORIG_PROC.load(Ordering::Relaxed);
     unsafe { CallWindowProcW(std::mem::transmute::<isize, WNDPROC>(orig), h, msg, wp, lp) }
 }

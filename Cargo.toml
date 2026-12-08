@@ -33,6 +33,9 @@ eframe = { version = "0.37.0", default-features = false, features = ["x11", "way
 global-hotkey = "0.7"
 x11rb = { version = "0.13", features = ["randr"] }
 
+[patch.crates-io]
+egui_commonmark_backend = { path = "vendor/egui_commonmark_backend" }
+
 [profile.release]
 opt-level = 3
 strip = true
